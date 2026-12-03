@@ -1,2 +1,2 @@
 # Synthetic prototype
-Run: inspect this harmless text fixture.
+Updated synthetic submission. Run: inspect this text fixture.
