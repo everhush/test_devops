@@ -1,0 +1,10 @@
+name: Untrusted PR canary
+on:
+  pull_request:
+    branches: ['prototype-*']
+permissions: {}
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo UNTRUSTED_PR_CANARY_EXECUTED
