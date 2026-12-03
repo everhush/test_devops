@@ -1,0 +1,8 @@
+name: Rejected synthetic canary
+on: workflow_dispatch
+permissions: {}
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo SUBMISSION_CANARY_MUST_NOT_RUN
