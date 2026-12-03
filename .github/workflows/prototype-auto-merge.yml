@@ -1,6 +1,7 @@
 name: Prototype submission gate
 
 on:
+  # Match existing prototype-* branches during API reconciliation, regardless of year.
   # Run only trusted default-branch workflow code. Do not opt out of the
   # public-repository pull_request_target event security policy.
   workflow_dispatch:
