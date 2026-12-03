@@ -235,6 +235,46 @@ jobs:
                   print("PR %d: blocked: incomplete or invalid API metadata"%number)
           os.environ["DEFAULT_BRANCH"]=api("")["default_branch"]
           require(os.environ["GITHUB_REF"]=="refs/heads/"+os.environ["DEFAULT_BRANCH"],"Untrusted workflow ref")
+          # Trusted offline regression checks: never use the network or PR code.
+          def regression_checks():
+              prefix="PROTOTYPE/imxade/"
+              def rejected(fn):
+                  try:
+                      fn()
+                  except Reject:
+                      return
+                  raise AssertionError("Expected rejection")
+              assert BASE.fullmatch("prototype-gsoc-2030")
+              assert BASE.fullmatch("prototype-sandbox")
+              for ref in ("main","master","prototype-","prototype-a/b","mvp-gsoc-2027"):
+                  assert not BASE.fullmatch(ref)
+              for path in ("README.md","PROTOTYPE/imxade-other/file","PROTOTYPE/IMXADE/file","PROTOTYPE/imxade/../file","PROTOTYPE/imxade/.git/config","PROTOTYPE/imxade/a\\b","PROTOTYPE/imxade//x"):
+                  rejected(lambda: changed_paths([{"filename":path,"status":"added"}],prefix))
+              assert changed_paths([{"filename":prefix+"new","previous_filename":prefix+"old","status":"renamed"}],prefix)=={prefix+"new",prefix+"old"}
+              rejected(lambda: changed_paths([{"filename":prefix+"new","previous_filename":"README.md","status":"renamed"}],prefix))
+              rejected(lambda: changed_paths([{"filename":prefix+"x","status":"copied"}],prefix))
+              rejected(lambda: changed_paths([{"filename":prefix+"x","status":"added"}]*2,prefix))
+              rejected(lambda: files_for({"number":1,"changed_files":MAX_FILES+1}))
+              rejected(lambda: identity({"user":{"type":"Bot","id":1,"login":"bot"}}))
+              rejected(lambda: identity({"user":{"type":"User","id":1,"login":"../other"}}))
+              rejected(lambda: validate({"base":{"repo":{"id":-1,"full_name":REPO}}}))
+              rejected(lambda: oid("bad"))
+              original_api=globals()["api"]
+              try:
+                  globals()["api"]=lambda *args,**kwargs: {"ref":"refs/heads/other","object":{"type":"commit","sha":"a"*40}}
+                  rejected(lambda: branch_sha("prototype-absent"))
+                  globals()["api"]=lambda *args,**kwargs: [{"filename":prefix+"x","status":"added"}]
+                  rejected(lambda: files_for({"number":1,"changed_files":2}))
+                  globals()["api"]=lambda *args,**kwargs: [{"filename":prefix+"x"}]*100
+                  rejected(lambda: pages("pulls",50))
+                  globals()["api"]=lambda path,*args,**kwargs: {"tree":{"sha":"a"*40}} if path.startswith("git/commits/") else {"truncated":True,"tree":[]}
+                  rejected(lambda: tree("b"*40))
+                  globals()["api"]=lambda path,*args,**kwargs: {"tree":{"sha":"a"*40}} if path.startswith("git/commits/") else {"truncated":False,"tree":[{"path":"PROTOTYPE/imxade/X","type":"blob","mode":"100644","sha":"a"*40,"size":1},{"path":"PROTOTYPE/imxade/x","type":"blob","mode":"100644","sha":"b"*40,"size":1}]}
+                  rejected(lambda: tree("b"*40))
+              finally:
+                  globals()["api"]=original_api
+              print("Trusted regression checks passed")
+          regression_checks()
           # Reconciliation: no branch creation, bounded inventory, no ordinary PRs.
           for p in pages("pulls?state=open",500):
               if BASE.fullmatch(p["base"]["ref"]):
