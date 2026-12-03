@@ -164,11 +164,16 @@ jobs:
               prefix="PROTOTYPE/"+login+"/"
               bsha,hsha=oid(pr["base"]["sha"]),oid(pr["head"]["sha"])
               require(branch_sha(base)==bsha,"Base changed; retry after refresh")
+              if REPO != "everhush/test_devops":
+                  require(api("branches/"+quote(base,safe="")).get("protected") is True,"Prototype branch is unprotected")
+                  require(api("branches/"+quote(os.environ["DEFAULT_BRANCH"],safe="")).get("protected") is True,"Default branch is unprotected")
               require(pr.get("mergeable") is True and pr.get("mergeable_state") in ("clean","unstable"),"Not mergeable or blocked")
               merge_sha=oid(pr["merge_commit_sha"])
               files=files_for(pr)
               paths=changed_paths(files,prefix)
               _,bt=tree(bsha)
+              if REPO != "everhush/test_devops":
+                  require(not any(p.startswith(".github/workflows/") for p in bt),"Executable workflow on prototype base")
               _,ht=tree(hsha)
               mc,mt=tree(merge_sha)
               require([p["sha"] for p in mc["parents"]]==[bsha,hsha],"Stale test merge tree")
@@ -186,20 +191,28 @@ jobs:
               require(prefix+"README.md" in own and own[prefix+"README.md"][3]>0,"Nonempty README.md required")
               require(all(v[0]=="blob" and v[1] in ("100644","100755") and isinstance(v[3],int) and 0<=v[3]<=MAX_BLOB for v in own.values()),"Unsupported submission tree entry")
               require(sum(v[3] for v in own.values())<=MAX_TOTAL,"Submission exceeds total size limit")
-              # Refuse case aliases to existing accounts; if a directory already
-              # exists, verify the immutable PR author ID against merged history.
+              # Check the immutable author ID against merged history, including
+              # reused logins and account renames. A renamed account with a
+              # still-existing previous folder requires reviewed migration.
               old=[p for p in bt if p.casefold().startswith(prefix.casefold())]
               require(all(p.startswith(prefix) for p in old),"Account directory case mismatch")
+              proven=False
+              for past in pages("pulls?state=closed&base="+quote(base,safe=""),500):
+                  if not past.get("merged_at"):
+                      continue
+                  past=api("pulls/%d"%past["number"])
+                  touched=files_for(past)
+                  past_id=past["user"]["id"]
+                  for f in touched:
+                      for p in (f["filename"],f.get("previous_filename") or ""):
+                          if p.casefold().startswith(prefix.casefold()):
+                              require(past_id==uid,"Existing or historical directory belongs to a different account")
+                              proven=True
+                          parts=p.split("/")
+                          if past_id==uid and len(parts)>2 and parts[0]=="PROTOTYPE" and parts[1]!=login:
+                              prior="PROTOTYPE/"+parts[1]+"/"
+                              require(not any(q.startswith(prior) for q in bt),"Account rename requires reviewed directory migration")
               if old:
-                  proven=False
-                  for past in pages("pulls?state=closed&base="+quote(base,safe=""),500):
-                      if not past.get("merged_at"):
-                          continue
-                      past=api("pulls/%d"%past["number"])
-                      touched=files_for(past)
-                      if any(p.casefold().startswith(prefix.casefold()) for f in touched for p in (f["filename"],f.get("previous_filename") or "")):
-                          require(past["user"]["id"]==uid,"Existing directory belongs to a different account")
-                          proven=True
                   require(proven,"Existing directory ownership not proven")
               return (base,bsha,hsha,merge_sha)
           def process(number, event_base=None, event_head=None):
