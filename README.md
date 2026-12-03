@@ -1,3 +1,3 @@
-# Prototype auto-merge sandbox
+# Disposable prototype submission lane
 
-Disposable synthetic fixtures only. No production credentials, deployments or applicant data. The automation is not approved for production.
+Open a PR to this existing branch, with a nonempty README.md and all files under PROTOTYPE/<your GitHub login>/. Synthetic fixtures only.
