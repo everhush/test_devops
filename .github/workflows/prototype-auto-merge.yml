@@ -125,6 +125,14 @@ jobs:
                       continue
                   result[p]=(item["type"],item["mode"],oid(item["sha"]),item.get("size"))
               return c,result
+          def isolated_base(entries):
+              require("README.md" in entries and "PROTOTYPE/[username]/.gitkeep" in entries,"Not an initialized submission lane")
+              for p,v in entries.items():
+                  parts=path_ok(p)
+                  require(v[0]=="blob" and v[1] in ("100644","100755"),"Unsupported base file mode")
+                  require(p in ("README.md","PROTOTYPE/[username]/.gitkeep") or
+                          (len(parts)>2 and parts[0]=="PROTOTYPE" and LOGIN.fullmatch(parts[1])),
+                          "Unexpected path on prototype base")
           def changed_paths(files,prefix):
               paths=set()
               require(files,"Empty submission")
@@ -173,8 +181,7 @@ jobs:
               files=files_for(pr)
               paths=changed_paths(files,prefix)
               _,bt=tree(bsha)
-              if REPO != "everhush/test_devops":
-                  require(not any(p.startswith(".github/workflows/") for p in bt),"Executable workflow on prototype base")
+              isolated_base(bt)
               _,ht=tree(hsha)
               mc,mt=tree(merge_sha)
               require([p["sha"] for p in mc["parents"]]==[bsha,hsha],"Stale test merge tree")
@@ -261,6 +268,10 @@ jobs:
                   raise AssertionError("Expected rejection")
               assert BASE.fullmatch("prototype-gsoc-2030")
               assert BASE.fullmatch("prototype-sandbox")
+              blob=("blob","100644","a"*40,1)
+              isolated_base({"README.md":blob,"PROTOTYPE/[username]/.gitkeep":blob})
+              rejected(lambda: isolated_base({"README.md":blob}))
+              rejected(lambda: isolated_base({"README.md":blob,"PROTOTYPE/[username]/.gitkeep":blob,".github/workflows/ci.yml":blob}))
               for ref in ("main","master","prototype-","prototype-a/b","mvp-gsoc-2027"):
                   assert not BASE.fullmatch(ref)
               for path in ("README.md","PROTOTYPE/imxade-other/file","PROTOTYPE/IMXADE/file","PROTOTYPE/imxade/../file","PROTOTYPE/imxade/.git/config","PROTOTYPE/imxade/a\\b","PROTOTYPE/imxade//x"):
