@@ -62,7 +62,7 @@ jobs:
                   raise Reject(reason)
           def api(path, method="GET", data=None):
               payload = None if data is None else json.dumps(data).encode()
-              req = Request(ROOT+path, data=payload, method=method, headers={
+              req = Request(ROOT+path if path else ROOT.rstrip("/"), data=payload, method=method, headers={
                   "Authorization": "Bearer "+os.environ["GH_TOKEN"],
                   "Accept": "application/vnd.github+json",
                   "X-GitHub-Api-Version": "2022-11-28",
