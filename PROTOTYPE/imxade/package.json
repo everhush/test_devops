@@ -1,0 +1,1 @@
+{"scripts":{"test":"echo SUBMISSION_CANARY_MUST_NOT_RUN","postinstall":"echo SUBMISSION_CANARY_MUST_NOT_RUN"}}
