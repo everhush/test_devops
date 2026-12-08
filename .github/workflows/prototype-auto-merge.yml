@@ -4,10 +4,12 @@ on:
   # Match existing prototype-* branches during API reconciliation, regardless of year.
   # Production activation requires externally enforced branch rules and integration isolation.
   # A rename or deletion is accepted only inside the authenticated author's folder.
-  # A draft becoming ready is picked up on the next reconciliation.
+  # A draft becoming ready is picked up on PR comment events, manual dispatch, or scheduled reconciliation.
   # Run only trusted default-branch workflow code. Do not opt out of the
   # public-repository pull_request_target event security policy.
   workflow_dispatch:
+  issue_comment:
+    types: [created, edited]
   schedule:
     - cron: '*/10 * * * *'
   push:
@@ -22,9 +24,10 @@ concurrency:
 
 jobs:
   gate:
-    # Sandbox enabled explicitly. For production set both variables only after
-    # the repository-specific integration and ruleset audit passes.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.repository == 'everhush/test_devops' || (vars.PROTOTYPE_AUTOMERGE_ENABLED == 'true' && vars.PROTOTYPE_AUTOMERGE_REPOSITORY == github.repository))
+    # Enabled by default; execute only from the trusted default branch.
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -32,8 +35,6 @@ jobs:
       pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
-      ENABLED_REPO: ${{ vars.PROTOTYPE_AUTOMERGE_REPOSITORY }}
-      ENABLED: ${{ vars.PROTOTYPE_AUTOMERGE_ENABLED }}
     steps:
       - name: Validate metadata and squash merge
         shell: bash
@@ -48,15 +49,12 @@ jobs:
           # PR source execution, artifacts, caches, or additional secrets.
           REPO = os.environ["GITHUB_REPOSITORY"]
           REPO_ID = int(os.environ["GITHUB_REPOSITORY_ID"])
-          if REPO != "everhush/test_devops" and not (
-              os.environ["ENABLED"] == "true" and os.environ["ENABLED_REPO"] == REPO
-          ):
-              raise SystemExit("Disabled")
           ROOT = "https://api.github.com/repos/" + REPO + "/"
           BASE = re.compile(r"prototype-[A-Za-z0-9][A-Za-z0-9._-]*\Z")
           LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
           SHA = re.compile(r"[0-9a-f]{40}\Z")
-          MAX_FILES, MAX_BLOB, MAX_TOTAL = 500, 5*1024*1024, 50*1024*1024
+          # Showcase videos up to 25 MiB are allowed within the 50 MiB total submission cap.
+          MAX_FILES, MAX_BLOB, MAX_TOTAL = 500, 25*1024*1024, 50*1024*1024
           class Reject(Exception):
               pass
           class NoRedirect(HTTPRedirectHandler):
@@ -174,9 +172,8 @@ jobs:
               prefix="PROTOTYPE/"+login+"/"
               bsha,hsha=oid(pr["base"]["sha"]),oid(pr["head"]["sha"])
               require(branch_sha(base)==bsha,"Base changed; retry after refresh")
-              if REPO != "everhush/test_devops":
-                  require(api("branches/"+quote(base,safe="")).get("protected") is True,"Prototype branch is unprotected")
-                  require(api("branches/"+quote(os.environ["DEFAULT_BRANCH"],safe="")).get("protected") is True,"Default branch is unprotected")
+              require(api("branches/"+quote(base,safe="")).get("protected") is True,"Prototype branch is unprotected")
+              require(api("branches/"+quote(os.environ["DEFAULT_BRANCH"],safe="")).get("protected") is True,"Default branch is unprotected")
               require(pr.get("mergeable") is True and pr.get("mergeable_state") in ("clean","unstable"),"Not mergeable or blocked")
               merge_sha=oid(pr["merge_commit_sha"])
               files=files_for(pr)
@@ -269,6 +266,7 @@ jobs:
                   raise AssertionError("Expected rejection")
               assert BASE.fullmatch("prototype-gsoc-2030")
               assert BASE.fullmatch("prototype-sandbox")
+              assert MAX_FILES == 500 and MAX_BLOB == 25*1024*1024 and MAX_TOTAL == 50*1024*1024
               blob=("blob","100644","a"*40,1)
               isolated_base({"README.md":blob,"PROTOTYPE/[username]/.gitkeep":blob})
               rejected(lambda: isolated_base({"README.md":blob}))
@@ -303,7 +301,8 @@ jobs:
               print("Trusted regression checks passed")
           regression_checks()
           # Reconciliation: no branch creation, bounded inventory, no ordinary PRs.
-          for p in pages("pulls?state=open",500):
+          # Process oldest-submitted prototype PRs first for FIFO fairness.
+          for p in pages("pulls?state=open&sort=created&direction=asc",500):
               if BASE.fullmatch(p["base"]["ref"]):
                   process(int(p["number"]))
           PY
